@@ -1,9 +1,7 @@
 from __future__ import annotations
-
 import logging
 from datetime import date, timedelta
 from typing import Any
-
 import httpx
 
 from app.config import settings
@@ -150,6 +148,7 @@ async def find_attractions(destination: str, interests: list[str], limit: int = 
         logger.warning("Tool find_attractions skipped because OpenTripMap geoname failed destination=%s", destination)
         return {"destination": destination, "places": [], "note": "Destination could not be geocoded by OpenTripMap"}
     kinds = _map_interests_to_kinds(interests)
+    requested_limit = max(limit, 12)
     try:
         async with httpx.AsyncClient(timeout=TOOL_TIMEOUT_SECONDS) as client:
             response = await client.get(
@@ -160,7 +159,7 @@ async def find_attractions(destination: str, interests: list[str], limit: int = 
                     "lat": location["latitude"],
                     "kinds": kinds,
                     "rate": "2",
-                    "limit": limit,
+                    "limit": requested_limit,
                     "apikey": settings.opentripmap_api_key,
                     "format": "json",
                 },
@@ -228,17 +227,51 @@ def allocate_budget(budget_min: float, budget_max: float, travelers: int, days: 
     }
 
 
+# Mapping from plain-language keywords → OpenTripMap kind categories.
+# This covers the full range of OTM kinds so any reasonable user interest
+# or feedback comment maps to a real category without hardcoding venue names.
+_INTEREST_KIND_MAP: list[tuple[list[str], set[str]]] = [
+    (["museum", "history", "historical", "heritage", "culture", "cultural", "art", "gallery"],
+     {"museums", "cultural", "historic"}),
+    (["nature", "park", "hike", "hiking", "outdoor", "outdoors", "garden", "botanical",
+      "forest", "wildlife", "reserve", "national park"],
+     {"natural", "parks", "gardens"}),
+    (["food", "restaurant", "cafe", "eat", "dining", "cuisine", "street food", "market food"],
+     {"foods"}),
+    (["religion", "temple", "church", "mosque", "shrine", "cathedral", "monastery", "spiritual"],
+     {"religion"}),
+    (["sport", "stadium", "arena", "cricket", "football", "soccer", "tennis", "golf",
+      "basketball", "hockey", "athletics", "swimming", "gym", "fitness", "sports complex"],
+     {"sport"}),
+    (["beach", "coast", "sea", "ocean", "waterfront", "lake", "river", "water"],
+     {"beaches", "natural"}),
+    (["architecture", "building", "monument", "landmark", "tower", "bridge", "palace", "castle",
+      "fort", "fortress", "ruins", "ancient"],
+     {"architecture", "historic", "cultural"}),
+    (["shopping", "market", "mall", "bazaar", "souk", "flea market", "craft"],
+     {"shops", "markets"}),
+    (["nightlife", "bar", "club", "pub", "entertainment", "theatre", "theater", "cinema",
+      "concert", "music", "show"],
+     {"amusements", "urban_environment"}),
+    (["zoo", "aquarium", "planetarium", "science", "kids", "family", "amusement", "theme park"],
+     {"amusements", "cultural"}),
+    (["viewpoint", "scenic", "panorama", "lookout", "observation"],
+     {"natural", "interesting_places"}),
+]
+
+
 def _map_interests_to_kinds(interests: list[str]) -> str:
+    """Map any list of interest/feedback keywords to OpenTripMap kind categories.
+
+    Uses a broad keyword table so user comments like "I want a garden" or
+    "I want to visit the stadium" resolve to the right OTM kind automatically,
+    without needing hardcoded venue names.
+    """
     joined = " ".join(interests).lower()
-    kinds = {"interesting_places"}
-    if any(token in joined for token in ["museum", "history", "culture", "art"]):
-        kinds.update({"museums", "cultural"})
-    if any(token in joined for token in ["nature", "park", "hike", "outdoor"]):
-        kinds.update({"natural", "parks"})
-    if any(token in joined for token in ["food", "restaurant", "cafe"]):
-        kinds.update({"foods"})
-    if any(token in joined for token in ["religion", "temple", "church"]):
-        kinds.update({"religion"})
+    kinds: set[str] = {"interesting_places"}   # always include as catch-all
+    for keywords, otm_kinds in _INTEREST_KIND_MAP:
+        if any(kw in joined for kw in keywords):
+            kinds.update(otm_kinds)
     return ",".join(sorted(kinds))
 
 

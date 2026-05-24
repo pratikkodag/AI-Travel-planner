@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 class WorkflowStage(str, Enum):
     research = "research"
+    research_tools = "research_tools"
     planning = "planning"
+    planning_tools = "planning_tools"
     awaiting_review = "awaiting_review"
     revising = "revising"
     finalized = "finalized"

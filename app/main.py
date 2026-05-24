@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, status
 from app.artifacts import save_final_plan, save_first_draft, save_revised_draft
 from app.config import settings
 from app.database import PlanRepository
-from app.graph import create_draft, revise_draft
+from app.graph import create_draft, re_research_and_draft, revise_draft
 from app.models import (
     PlanCreateResponse,
     PlanReviewRequest,
@@ -107,6 +107,30 @@ async def review_plan(plan_id: str, review: PlanReviewRequest) -> PlanReviewResp
         )
 
     logger.info("Plan %s sent for revision with action=%s", plan_id, review.action.value)
+
+    if review.action == ReviewAction.reject:
+        # Reject → full re-research + re-plan so the agent gathers fresh data
+        # with the rejection feedback in mind before rebuilding the itinerary.
+        logger.info("Plan %s reject: running full re-research workflow", plan_id)
+        state = await re_research_and_draft(plan_id, plan["request"], feedback)
+        repo.update(
+            plan_id,
+            stage=WorkflowStage.awaiting_review,
+            feedback=feedback,
+            research=state.get("research"),   # store the freshly gathered research
+            draft=state.get("draft"),
+        )
+        artifact_path = save_revised_draft(plan_id, plan["request"], feedback, state.get("draft") or {})
+        logger.info("Plan %s reject re-research artifact saved path=%s", plan_id, artifact_path)
+        return PlanReviewResponse(
+            id=plan_id,
+            stage=WorkflowStage.awaiting_review,
+            message="Plan rejected — fresh research done and new draft ready for review",
+            draft=state.get("draft"),
+        )
+
+    # Modify → reuse existing research, re-run planning agent with targeted feedback.
+    logger.info("Plan %s modify: re-running planning agent with feedback", plan_id)
     state = await revise_draft(plan_id, plan["request"], plan["research"], feedback)
     repo.update(
         plan_id,

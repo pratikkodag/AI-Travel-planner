@@ -5,3 +5,4 @@ __pycache__/
 *.sqlite3
 artifacts/
 .DS_Store
+my_env/
