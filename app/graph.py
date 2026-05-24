@@ -72,15 +72,6 @@ research_tool_node = ToolNode(research_tools)
 itinerary_tool_node = ToolNode(itinerary_tools)
 
 
-
-
-# ── Helper: build a rich research context string for the planner ──────────────
-# FIX: previously planning_node only passed research.summary and
-# research.attractions — discarding all the valuable web search snippets
-# (specific venue names, food tours, cricket museum, etc.) gathered by the
-# research agent.  Now we serialise the full research dict so the planner LLM
-# can reference every piece of data the researcher collected.
-
 def _format_research_for_planner(research: dict[str, Any]) -> str:
     """Serialise the full research dict into a compact but readable string."""
     if not research:
@@ -304,10 +295,9 @@ async def planning_node(state: TravelPlannerState) -> TravelPlannerState:
     logger.info("Plan %s planning has_tool_calls=%s", state.get("plan_id"), bool(response.tool_calls))
 
     if response.tool_calls:
-        # Still in the tool loop — let the ToolNode execute and come back
+    
         return {**state, "planning_messages": [*history, response]}
 
-    # Tool loop is done — use structured output for the final itinerary.
     updated_history = [*history, response]
     try:
         structured: ItineraryOutput = await planner_agent.finalize(updated_history)
@@ -368,9 +358,7 @@ async def research_tool_node_fn(state: TravelPlannerState) -> TravelPlannerState
     result = await research_tool_node.ainvoke(tool_state)
     updated_msgs: list[BaseMessage] = result["messages"]
 
-    # ── FIX: only count/log the NEW ToolMessages appended this round ──────────
-    # Previously the full history was passed to _save_tool_outputs, causing
-    # every round to re-log all previous tool results into the file.
+   
     new_tool_msgs = [m for m in updated_msgs if isinstance(m, ToolMessage)
                      and m not in (state.get("research_messages") or [])]
     logger.info(

@@ -14,11 +14,6 @@ from app.tools import allocate_budget, find_attractions, get_weather, serper_sea
 logger = logging.getLogger(__name__)
 
 
-# ── Structured output schemas ─────────────────────────────────────────────────
-# These replace the fragile "return ONLY JSON" prompt instruction.
-# The LLM is forced to conform to these shapes — no prose wrappers, no fences,
-# no silent fallbacks due to parse errors.
-
 class ResearchOutput(BaseModel):
     summary: str = Field(description="A rich narrative summary of the destination for the travel dates and interests.")
     attractions: list[str] = Field(description="List of specific named attractions, venues, and places of interest.")
@@ -101,7 +96,7 @@ class ResearchAgent:
         self.llm_with_tools = llm.bind_tools(research_tools)
         # Structured output LLM — used ONLY for the final response after all
         # tool results are in the conversation. Separate instance because you
-        # cannot combine bind_tools and with_structured_output on one call.
+
         self.llm_structured = llm.with_structured_output(ResearchOutput)
 
     async def run(self, messages: list) -> Any:
